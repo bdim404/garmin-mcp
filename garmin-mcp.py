@@ -51,6 +51,7 @@ auth = OAuthProxy(
     allowed_client_redirect_uris=[
         "https://claude.ai/*",
         "https://claude.com/*",
+        "claude://claude.ai/*",
         "http://localhost:*/*",
         "http://127.0.0.1:*/*",
     ],

@@ -139,7 +139,7 @@ The MCP endpoint is `https://garmin.example.com/mcp`.
 
 - **Claude (web, desktop, mobile)**: Settings, Connectors, Add custom connector, and paste the URL. Claude opens a GitHub sign-in the first time.
 - **Claude Code**: `claude mcp add --transport http garmin https://garmin.example.com/mcp`, then run `/mcp` to sign in.
-- Any other MCP client that supports streamable HTTP with OAuth. Redirects are allowed to `claude.ai`, `claude.com` and `localhost`; add others to `allowed_client_redirect_uris` in `garmin-mcp.py` if your client needs them.
+- Any other MCP client that supports streamable HTTP with OAuth. Redirects are allowed to `claude.ai`, `claude.com`, the Claude desktop app (`claude://claude.ai/...`) and `localhost`; add others to `allowed_client_redirect_uris` in `garmin-mcp.py` if your client needs them.
 
 ## Grafana
 
