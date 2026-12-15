@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -70,14 +71,16 @@ mcp = FastMCP(
 )
 
 
-def deny_attach(action, *_):
+def authorize_sql(action, name, value, *_):
+    if action == sqlite3.SQLITE_PRAGMA and value is not None:
+        return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_DENY if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH) else sqlite3.SQLITE_OK
 
 
 def open_db():
     db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
-    db.set_authorizer(deny_attach)
+    db.set_authorizer(authorize_sql)
     return closing(db)
 
 
@@ -170,13 +173,13 @@ def load_series(metric, start_ms, end_ms, bucket_ms):
         if bucket_ms > 0:
             rows = db.execute(
                 "SELECT (ts / ?) * ? AS t, round(avg(value), 1) AS v FROM samples "
-                "WHERE metric = ? AND ts BETWEEN ? AND ? GROUP BY t ORDER BY t",
-                (bucket_ms, bucket_ms, metric, start_ms, end_ms),
+                "WHERE metric = ? AND ts BETWEEN ? AND ? GROUP BY t ORDER BY t LIMIT ?",
+                (bucket_ms, bucket_ms, metric, start_ms, end_ms, MAX_ROWS),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT ts AS t, value AS v FROM samples WHERE metric = ? AND ts BETWEEN ? AND ? ORDER BY ts",
-                (metric, start_ms, end_ms),
+                "SELECT ts AS t, value AS v FROM samples WHERE metric = ? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT ?",
+                (metric, start_ms, end_ms, MAX_ROWS),
             ).fetchall()
     return [{"time": r["t"], "value": r["v"]} for r in rows]
 
@@ -262,7 +265,19 @@ def activity_detail(activity_id: int) -> dict | None:
 def query(sql: str) -> list[dict]:
     """Read-only SQL against the cache. Tables: daily(kind, date, data JSON, fetched_at), samples(metric, ts ms UTC, value), activities(id, start_local, type, name, data JSON, fetched_at), meta(key, value). Use json_extract on data. At most 2000 rows."""
     with open_db() as db:
-        rows = db.execute(sql).fetchmany(MAX_ROWS)
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * 1024 * 1024)
+        db.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 65536)
+        deadline = time.monotonic() + 2
+        db.set_progress_handler(lambda: time.monotonic() >= deadline, 10000)
+        rows = []
+        size = 0
+        for row in db.execute(sql):
+            size += sum(len(v) if isinstance(v, (str, bytes)) else 8 for v in row)
+            if size > 4 * 1024 * 1024:
+                raise ValueError("Query result exceeds the size limit")
+            rows.append(row)
+            if len(rows) == MAX_ROWS:
+                break
     return [dict(r) for r in rows]
 
 
